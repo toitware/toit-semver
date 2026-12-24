@@ -263,8 +263,9 @@ class SemanticVersion:
         (major or this.version-core[0])
         (minor or this.version-core[1])
         (patch or this.version-core[2])
-        --pre-releases = (pre-releases or this.pre-releases)
+        --pre-releases = (pre-release or this.pre-releases)
         --build-metadata = (build-metadata or this.build-metadata)
+        --accept-version-core-zero = (version-core.every: it == 0)
 
   /** The major semver version number. */
   major -> int: return version-core[0]
@@ -306,12 +307,10 @@ class SemanticVersion:
         if str-compare != 0: return str-compare
         // Must be == at this point, continue to next loop.
 
-      // Both must be numeric: force string to int and compare.
+      // Both must be numeric.
       if l1-numeric and l2-numeric:
-        l1-int := force-int_ l1-i
-        l2-int := force-int_ l2-i
-        if l1-int < l2-int: return -1
-        if l1-int > l2-int: return 1
+        numeric-compare := compare-numeric_ l1-i l2-i
+        if numeric-compare != 0: return numeric-compare
 
       // Must be l1[it] == l2[it] continue to next loop.
 
@@ -373,16 +372,19 @@ class SemanticVersion:
       str += "+$(build-metadata.join ".")"
     return str
 
-  // Force integer stored in a string to be an int.  (Safe if already an int.)
-  static force-int_ input/any -> int:
-    input-int/int := ?
-    if input is string:
-      input-int = int.parse input --if-error=(: throw it)
-    else if input is int:
-      input-int = input
-    else:
-      throw "Unhandled variable type ($input)."
-    return input-int
+  // Compares two numeric identifiers. Each is an int or a string of digits.
+  // The specification has no limit for the size, so they might not fit an int.
+  static compare-numeric_ a/any b/any -> int:
+    if a is int and b is int: return a.compare-to b
+    a-digits := strip-leading-zeros_ "$a"
+    b-digits := strip-leading-zeros_ "$b"
+    if a-digits.size != b-digits.size: return a-digits.size.compare-to b-digits.size
+    return a-digits.compare-to b-digits
+
+  static strip-leading-zeros_ digits/string -> string:
+    start := 0
+    while start < digits.size - 1 and digits[start] == '0': start++
+    return digits[start..]
 
   // Check all characters in a string are digits.
   static is-numeric_ in/any -> bool:
@@ -491,6 +493,9 @@ class SemanticVersionTxtParser_:
     version-core-ints := []
     version-core-list.do:
       digits := it
+      // The function int.parse also accepts underscores.
+      if not SemanticVersion.is-numeric_ digits:
+        return if-error.call "Version number '$(digits)' is not an int64."
       version-core-ints.add (int.parse digits
         --if-error=: return if-error.call "Version number '$(digits)' is not an int64.")
 
